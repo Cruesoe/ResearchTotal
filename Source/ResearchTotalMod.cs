@@ -1,4 +1,5 @@
 using HarmonyLib;
+using RimWorld;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -18,8 +19,7 @@ namespace ResearchTotal
         private static readonly Color LineColor = new Color(1f, 1f, 1f, 0.12f);
         private static readonly Color HeaderColor = new Color(0.55f, 0.55f, 0.55f);
         private static readonly Color ResetButtonColor = new Color(0.48f, 0.12f, 0.12f);
-        private const string AnomalyNote = "Entity study uses knowledge, not bench research points. This total is separate from the tech tree above. Tech-level penalties do not apply.";
-        private const string GravshipNote = "Gravtech is researched with gravdata, not the bench. These projects are pulled out of the main total when Vanilla Gravship Expanded is installed.";
+        private static readonly List<EraSlice> NoSlices = new List<EraSlice>();
 
         private string targetBuffer;
         private string roundBuffer;
@@ -46,10 +46,30 @@ namespace ResearchTotal
         private bool gravshipExpanded;
         private int lastSettingsFrame = -100;
 
+        // Totals, tables and their text, rebuilt only when a setting, the tech level or the colony's spending changes.
+        private readonly float[] inputs = new float[24];
+        private readonly float[] cachedInputs = new float[24];
+        private bool cacheBuilt;
+        private float floorStandard = 1f;
+        private float floorAnomaly = 1f;
+        private float floorGravship = 1f;
+        private List<EraSlice> eraSlices = NoSlices;
+        private List<EraSlice> anomalySlices = NoSlices;
+        private List<EraSlice> gravshipSlices = NoSlices;
+        private EraSlice eraTotal;
+        private EraSlice anomalyTotal;
+        private EraSlice gravshipTotal;
+        private string[] standardStats;
+        private string[] anomalyStats;
+        private string[] gravshipStats;
+        private float noteWidth = -1f;
+        private float anomalyNoteHeight;
+        private float gravshipNoteHeight;
+
         public ResearchTotalMod(ModContentPack content) : base(content)
         {
             settings = GetSettings<ResearchTotalSettings>();
-            new Harmony("cruesoe.research.total").PatchAll();
+            new Harmony("cruesoe.research.total").PatchAll(typeof(ResearchTotalMod).Assembly);
         }
 
         public override string SettingsCategory()
@@ -59,6 +79,7 @@ namespace ResearchTotal
 
         public override void WriteSettings()
         {
+            RefreshCache();
             ClampAll();
             base.WriteSettings();
             if (ResearchTotalEngine.HasColony())
@@ -69,6 +90,7 @@ namespace ResearchTotal
 
         public override void DoSettingsWindowContents(Rect inRect)
         {
+            RefreshCache();
             ClampAll();
             if (Time.frameCount > lastSettingsFrame + 1)
             {
@@ -82,32 +104,28 @@ namespace ResearchTotal
 
             bool anomalyActive = ResearchTotalEngine.AnomalyActive();
             bool gravshipActive = ResearchTotalEngine.GravshipActive();
-            List<EraSlice> eraSlices = standardExpanded ? ResearchTotalEngine.BuildEraSlices() : null;
-            List<EraSlice> anomalySlices = anomalyActive && anomalyExpanded ? ResearchTotalEngine.BuildAnomalySlices() : null;
-            List<EraSlice> gravshipSlices = gravshipActive && gravshipExpanded ? ResearchTotalEngine.BuildGravshipSlices() : null;
-
             float contentWidth = inRect.width - 16f;
-            float contentHeight = MeasureContentHeight(contentWidth, eraSlices, anomalySlices, gravshipSlices);
+            float contentHeight = MeasureContentHeight(contentWidth);
             Rect viewRect = new Rect(0f, 0f, contentWidth, Mathf.Max(contentHeight, inRect.height));
             Widgets.BeginScrollView(inRect, ref scrollPosition, viewRect);
 
             float y = 0f;
             float w = viewRect.width;
             bool standardWasExpanded = standardExpanded;
-            y = DrawSectionHeader(y, w, "Standard Research", "Bench research. All standard techs scale to this total. Anomaly knowledge and Gravtech are separate when those mods are active.", "Reset Standard Research to defaults.", ref standardExpanded, ResetStandardSection);
+            y = DrawSectionHeader(y, w, standardExpanded ? Labels.StandardOpen : Labels.StandardClosed, Labels.StandardTip, Labels.StandardResetTip, ref standardExpanded, ResetStandardSection);
             if (standardWasExpanded)
             {
-                y = DrawStandardSection(new Rect(0f, y, w, 1f), eraSlices);
+                y = DrawStandardSection(new Rect(0f, y, w, 1f));
             }
 
             if (anomalyActive)
             {
                 y += 8f;
                 bool anomalyWasExpanded = anomalyExpanded;
-                y = DrawSectionHeader(y, w, "Anomaly", "Dark study uses knowledge, not bench research points. This total is separate from the tech tree. Tech-level penalties do not apply.", "Reset Anomaly to defaults.", ref anomalyExpanded, ResetAnomalySection);
+                y = DrawSectionHeader(y, w, anomalyExpanded ? Labels.AnomalyOpen : Labels.AnomalyClosed, Labels.AnomalyTip, Labels.AnomalyResetTip, ref anomalyExpanded, ResetAnomalySection);
                 if (anomalyWasExpanded)
                 {
-                    y = DrawAnomalySection(new Rect(0f, y, w, 1f), anomalySlices);
+                    y = DrawAnomalySection(new Rect(0f, y, w, 1f));
                 }
             }
 
@@ -115,14 +133,121 @@ namespace ResearchTotal
             {
                 y += 8f;
                 bool gravshipWasExpanded = gravshipExpanded;
-                y = DrawSectionHeader(y, w, "Vanilla Gravship Expanded", "Gravtech research from Vanilla Gravship Expanded. This total is separate from the main tech tree.", "Reset Vanilla Gravship Expanded to defaults.", ref gravshipExpanded, ResetGravshipSection);
+                y = DrawSectionHeader(y, w, gravshipExpanded ? Labels.GravshipOpen : Labels.GravshipClosed, Labels.GravshipTip, Labels.GravshipResetTip, ref gravshipExpanded, ResetGravshipSection);
                 if (gravshipWasExpanded)
                 {
-                    y = DrawGravshipSection(new Rect(0f, y, w, 1f), gravshipSlices);
+                    y = DrawGravshipSection(new Rect(0f, y, w, 1f));
                 }
             }
 
             Widgets.EndScrollView();
+        }
+
+        private void RefreshCache()
+        {
+            if (Labels.EnsureCurrent())
+            {
+                cacheBuilt = false;
+                noteWidth = -1f;
+            }
+
+            FillInputs();
+            if (cacheBuilt && SameInputs())
+            {
+                return;
+            }
+
+            Array.Copy(inputs, cachedInputs, inputs.Length);
+            cacheBuilt = true;
+
+            float vanilla = ResearchTotalEngine.VanillaApparentTotal();
+            float vanillaAnomaly = ResearchTotalEngine.VanillaAnomalyTotal();
+            float vanillaGravship = ResearchTotalEngine.VanillaGravshipTotal();
+            floorStandard = Mathf.Max(1f, vanilla);
+            floorAnomaly = Mathf.Max(1f, vanillaAnomaly);
+            floorGravship = Mathf.Max(1f, vanillaGravship);
+
+            eraSlices = ResearchTotalEngine.BuildEraSlices();
+            anomalySlices = ResearchTotalEngine.AnomalyActive() ? ResearchTotalEngine.BuildAnomalySlices() : NoSlices;
+            gravshipSlices = ResearchTotalEngine.GravshipActive() ? ResearchTotalEngine.BuildGravshipSlices() : NoSlices;
+            eraTotal = TotalOf(eraSlices);
+            anomalyTotal = TotalOf(anomalySlices);
+            gravshipTotal = TotalOf(gravshipSlices);
+
+            standardStats = Stats(Labels.VanillaTree, vanilla, ResearchTotalEngine.IncludedCount(),
+                Mathf.Clamp(ResearchTotalEngine.CurrentTarget(), floorStandard, ResearchTotalEngine.MaxBudget), ResearchTotalEngine.CurrentSpent());
+            anomalyStats = Stats(Labels.VanillaAnomaly, vanillaAnomaly, ResearchTotalEngine.AnomalyCount(),
+                Mathf.Clamp(ResearchTotalEngine.CurrentAnomalyTarget(), floorAnomaly, ResearchTotalEngine.MaxBudget), ResearchTotalEngine.CurrentSpentAnomaly());
+            gravshipStats = Stats(Labels.VanillaGravtech, vanillaGravship, ResearchTotalEngine.GravshipCount(),
+                Mathf.Clamp(ResearchTotalEngine.CurrentGravshipTarget(), floorGravship, ResearchTotalEngine.MaxBudget), ResearchTotalEngine.CurrentSpentGravship());
+        }
+
+        private void FillInputs()
+        {
+            ResearchTotalSettings s = settings;
+            inputs[0] = s.targetPoints;
+            inputs[1] = s.roundTo;
+            inputs[2] = s.eraAnimal;
+            inputs[3] = s.eraNeolithic;
+            inputs[4] = s.eraMedieval;
+            inputs[5] = s.eraIndustrial;
+            inputs[6] = s.eraSpacer;
+            inputs[7] = s.eraUltra;
+            inputs[8] = s.targetAnomalyPoints;
+            inputs[9] = s.roundAnomalyTo;
+            inputs[10] = s.anomalyBasic;
+            inputs[11] = s.anomalyAdvanced;
+            inputs[12] = s.targetGravshipPoints;
+            inputs[13] = s.roundGravshipTo;
+            inputs[14] = s.gravNeolithic;
+            inputs[15] = s.gravMedieval;
+            inputs[16] = s.gravIndustrial;
+            inputs[17] = s.gravSpacer;
+            inputs[18] = s.gravUltra;
+            inputs[19] = (float)ResearchTotalEngine.PlayerTechLevel();
+            inputs[20] = ResearchTotalEngine.HasColony() ? 1f : 0f;
+            inputs[21] = ResearchTotalEngine.CurrentSpent();
+            inputs[22] = ResearchTotalEngine.CurrentSpentAnomaly();
+            inputs[23] = ResearchTotalEngine.CurrentSpentGravship();
+        }
+
+        private bool SameInputs()
+        {
+            for (int i = 0; i < inputs.Length; i++)
+            {
+                if (inputs[i] != cachedInputs[i])
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private static EraSlice TotalOf(List<EraSlice> slices)
+        {
+            EraSlice total = new EraSlice(Labels.Total);
+            for (int i = 0; i < slices.Count; i++)
+            {
+                total.count += slices[i].count;
+                total.vanilla += slices[i].vanilla;
+                total.scaled += slices[i].scaled;
+            }
+
+            total.Format();
+            return total;
+        }
+
+        private static string[] Stats(string vanillaLabel, float vanilla, int count, float target, float spent)
+        {
+            float ratio = vanilla > 0f ? target / vanilla : 0f;
+            return new string[]
+            {
+                vanillaLabel,
+                "ResearchTotal_VanillaValue".Translate(EraSlice.Points(vanilla), count),
+                "ResearchTotal_ScaledValue".Translate(EraSlice.Points(target), ratio.ToString("0.00")),
+                EraSlice.Points(spent) + " / " + EraSlice.Points(target)
+            };
         }
 
         private float DrawSectionHeader(float y, float w, string label, string headerTip, string resetTip, ref bool expanded, Action onReset)
@@ -135,7 +260,7 @@ namespace ResearchTotal
 
             Widgets.DrawHighlightIfMouseover(toggleRect);
             Text.Anchor = TextAnchor.MiddleLeft;
-            Widgets.Label(toggleRect, (expanded ? "▼  " : "▶  ") + label);
+            Widgets.Label(toggleRect, label);
             Text.Anchor = TextAnchor.UpperLeft;
             TooltipHandler.TipRegion(toggleRect, headerTip);
             if (Widgets.ButtonInvisible(toggleRect))
@@ -145,7 +270,7 @@ namespace ResearchTotal
 
             Text.Font = GameFont.Small;
             TooltipHandler.TipRegion(resetRect, resetTip);
-            if (DrawColoredButton(resetRect, "Reset".Translate(), ResetButtonColor, Color.white))
+            if (DrawColoredButton(resetRect, Labels.Reset, ResetButtonColor, Color.white))
             {
                 onReset?.Invoke();
             }
@@ -221,166 +346,144 @@ namespace ResearchTotal
 
         private void AfterSectionReset()
         {
+            RefreshCache();
             ClampAll();
+            RecalculateIfInGame();
+        }
+
+        private static void RecalculateIfInGame()
+        {
             if (ResearchTotalEngine.HasColony())
             {
                 ResearchTotalEngine.RecalculateRemaining();
             }
         }
 
-        private float DrawStandardSection(Rect start, List<EraSlice> eraSlices)
+        private float DrawStandardSection(Rect start)
         {
             float y = start.y;
             float w = start.width;
 
-            Rect roundRow = new Rect(start.x, y, w, 28f);
-            DrawRoundRow(roundRow, "Round to nearest", ref settings.roundTo, ref roundBuffer);
+            DrawRoundRow(new Rect(start.x, y, w, 28f), Labels.RoundTo, ref settings.roundTo, ref roundBuffer);
             y += 36f;
 
             Widgets.DrawLineHorizontal(start.x, y, w, LineColor);
             y += 12f;
 
-            GUI.color = LabelColor;
-            Widgets.Label(new Rect(start.x, y, w, 22f), "Research point target");
-            GUI.color = Color.white;
-            y += 24f;
-
-            DrawTargetField(new Rect(start.x, y, w, 30f), ref settings.targetPoints, ref targetBuffer, Floor(), ResearchTotalEngine.MaxBudget);
+            y = DrawCaption(start.x, y, w, Labels.PointTarget);
+            DrawTargetField(new Rect(start.x, y, w, 30f), ref settings.targetPoints, ref targetBuffer, floorStandard, ResearchTotalEngine.MaxBudget);
             y += 38f;
 
             DrawPresets(new Rect(start.x, y, w, 28f));
             y += 40f;
 
-            GUI.color = LabelColor;
-            Widgets.Label(new Rect(start.x, y, w, 22f), "Era weights  ·  later eras take more of the target because research gets faster");
-            GUI.color = Color.white;
-            y += 24f;
-
+            y = DrawCaption(start.x, y, w, Labels.EraWeights);
             DrawEraWeights(new Rect(start.x, y, w, 28f));
             y += 40f;
 
-            float tableH = TableBlockHeight(eraSlices.Count);
-            Rect eras = new Rect(start.x, y, w, tableH);
-            Widgets.DrawMenuSection(eras);
-            DrawEraTable(eras.ContractedBy(12f, 6f), eraSlices, "Era");
-            y += tableH + 8f;
-
-            float summaryH = ResearchTotalEngine.HasColony() ? 72f : 52f;
-            Rect summary = new Rect(start.x, y, w, summaryH);
-            Widgets.DrawMenuSection(summary);
-            DrawStats(summary.ContractedBy(12f, 6f));
-            y += summaryH;
+            y = DrawTableAndStats(start.x, y, w, eraSlices, eraTotal, Labels.Era, standardStats);
             return y;
         }
 
-        private float DrawAnomalySection(Rect start, List<EraSlice> anomalySlices)
+        private float DrawAnomalySection(Rect start)
         {
             float y = start.y;
             float w = start.width;
-            y = DrawNote(start.x, y, w, AnomalyNote);
+            y = DrawNote(start.x, y, w, Labels.AnomalyNote, anomalyNoteHeight);
 
-            Rect roundRow = new Rect(start.x, y, w, 28f);
-            DrawRoundRow(roundRow, "Round knowledge to nearest", ref settings.roundAnomalyTo, ref anomalyRoundBuffer);
+            DrawRoundRow(new Rect(start.x, y, w, 28f), Labels.RoundKnowledgeTo, ref settings.roundAnomalyTo, ref anomalyRoundBuffer);
             y += 36f;
 
-            GUI.color = LabelColor;
-            Widgets.Label(new Rect(start.x, y, w, 22f), "Knowledge target");
-            GUI.color = Color.white;
-            y += 24f;
-
-            DrawTargetField(new Rect(start.x, y, w, 30f), ref settings.targetAnomalyPoints, ref anomalyTargetBuffer, FloorAnomaly(), ResearchTotalEngine.MaxBudget);
+            y = DrawCaption(start.x, y, w, Labels.KnowledgeTarget);
+            DrawTargetField(new Rect(start.x, y, w, 30f), ref settings.targetAnomalyPoints, ref anomalyTargetBuffer, floorAnomaly, ResearchTotalEngine.MaxBudget);
             y += 38f;
 
             DrawAnomalyPresets(new Rect(start.x, y, w, 28f));
             y += 40f;
 
-            GUI.color = LabelColor;
-            Widgets.Label(new Rect(start.x, y, w, 22f), "Category weights  ·  Advanced takes more of the target by default");
-            GUI.color = Color.white;
-            y += 24f;
-
+            y = DrawCaption(start.x, y, w, Labels.CategoryWeights);
             DrawAnomalyWeights(new Rect(start.x, y, w, 28f));
             y += 40f;
 
-            float tableH = TableBlockHeight(anomalySlices.Count);
-            Rect table = new Rect(start.x, y, w, tableH);
-            Widgets.DrawMenuSection(table);
-            DrawEraTable(table.ContractedBy(12f, 6f), anomalySlices, "Category");
-            y += tableH + 8f;
-
-            float summaryH = ResearchTotalEngine.HasColony() ? 72f : 52f;
-            Rect summary = new Rect(start.x, y, w, summaryH);
-            Widgets.DrawMenuSection(summary);
-            DrawAnomalyStats(summary.ContractedBy(12f, 6f));
-            y += summaryH;
+            y = DrawTableAndStats(start.x, y, w, anomalySlices, anomalyTotal, Labels.Category, anomalyStats);
             return y;
         }
 
-        private float DrawGravshipSection(Rect start, List<EraSlice> gravshipSlices)
+        private float DrawGravshipSection(Rect start)
         {
             float y = start.y;
             float w = start.width;
-            y = DrawNote(start.x, y, w, GravshipNote);
+            y = DrawNote(start.x, y, w, Labels.GravshipNote, gravshipNoteHeight);
 
-            Rect roundRow = new Rect(start.x, y, w, 28f);
-            DrawRoundRow(roundRow, "Round to nearest", ref settings.roundGravshipTo, ref gravRoundBuffer);
+            DrawRoundRow(new Rect(start.x, y, w, 28f), Labels.RoundTo, ref settings.roundGravshipTo, ref gravRoundBuffer);
             y += 36f;
 
             Widgets.DrawLineHorizontal(start.x, y, w, LineColor);
             y += 12f;
 
-            GUI.color = LabelColor;
-            Widgets.Label(new Rect(start.x, y, w, 22f), "Research point target");
-            GUI.color = Color.white;
-            y += 24f;
-
-            DrawTargetField(new Rect(start.x, y, w, 30f), ref settings.targetGravshipPoints, ref gravTargetBuffer, FloorGravship(), ResearchTotalEngine.MaxBudget);
+            y = DrawCaption(start.x, y, w, Labels.PointTarget);
+            DrawTargetField(new Rect(start.x, y, w, 30f), ref settings.targetGravshipPoints, ref gravTargetBuffer, floorGravship, ResearchTotalEngine.MaxBudget);
             y += 38f;
 
             DrawGravshipPresets(new Rect(start.x, y, w, 28f));
             y += 40f;
 
-            GUI.color = LabelColor;
-            Widgets.Label(new Rect(start.x, y, w, 22f), "Era weights  ·  later eras take more of the target because research gets faster");
-            GUI.color = Color.white;
-            y += 24f;
-
+            y = DrawCaption(start.x, y, w, Labels.EraWeights);
             DrawGravshipWeights(new Rect(start.x, y, w, 28f));
             y += 40f;
 
-            float tableH = TableBlockHeight(gravshipSlices.Count);
-            Rect eras = new Rect(start.x, y, w, tableH);
-            Widgets.DrawMenuSection(eras);
-            DrawEraTable(eras.ContractedBy(12f, 6f), gravshipSlices, "Era");
-            y += tableH + 8f;
-
-            float summaryH = ResearchTotalEngine.HasColony() ? 72f : 52f;
-            Rect summary = new Rect(start.x, y, w, summaryH);
-            Widgets.DrawMenuSection(summary);
-            DrawGravshipStats(summary.ContractedBy(12f, 6f));
-            y += summaryH;
+            y = DrawTableAndStats(start.x, y, w, gravshipSlices, gravshipTotal, Labels.Era, gravshipStats);
             return y;
         }
 
-        private static float DrawNote(float x, float y, float w, string text)
+        private static float DrawCaption(float x, float y, float w, string text)
         {
-            Text.Font = GameFont.Tiny;
-            Text.WordWrap = true;
-            float h = Mathf.Ceil(Text.CalcHeight(text, w));
             GUI.color = LabelColor;
-            Widgets.Label(new Rect(x, y, w, h), text);
+            Widgets.Label(new Rect(x, y, w, 22f), text);
             GUI.color = Color.white;
-            Text.Font = GameFont.Small;
-            return y + h + 8f;
+            return y + 24f;
         }
 
-        private static float NoteHeight(string text, float w)
+        private static float DrawTableAndStats(float x, float y, float w, List<EraSlice> slices, EraSlice total, string groupLabel, string[] stats)
         {
-            Text.Font = GameFont.Tiny;
-            Text.WordWrap = true;
-            float h = Mathf.Ceil(Text.CalcHeight(text, w)) + 8f;
+            float tableH = TableBlockHeight(slices.Count);
+            Rect table = new Rect(x, y, w, tableH);
+            Widgets.DrawMenuSection(table);
+            DrawEraTable(table.ContractedBy(12f, 6f), slices, total, groupLabel);
+            y += tableH + 8f;
+
+            float summaryH = SummaryHeight();
+            Rect summary = new Rect(x, y, w, summaryH);
+            Widgets.DrawMenuSection(summary);
+            DrawStats(summary.ContractedBy(12f, 6f), stats);
+            return y + summaryH;
+        }
+
+        private static float SummaryHeight()
+        {
+            return ResearchTotalEngine.HasColony() ? 72f : 52f;
+        }
+
+        private static float DrawNote(float x, float y, float w, string text, float height)
+        {
+            GUI.color = LabelColor;
+            Widgets.Label(new Rect(x, y, w, height), text);
+            GUI.color = Color.white;
+            return y + height + 8f;
+        }
+
+        private void MeasureNotes(float width)
+        {
+            if (width == noteWidth)
+            {
+                return;
+            }
+
+            noteWidth = width;
             Text.Font = GameFont.Small;
-            return h;
+            Text.WordWrap = true;
+            anomalyNoteHeight = Mathf.Ceil(Text.CalcHeight(Labels.AnomalyNote, width));
+            gravshipNoteHeight = Mathf.Ceil(Text.CalcHeight(Labels.GravshipNote, width));
         }
 
         private static void DrawRoundRow(Rect roundRow, string label, ref float value, ref string buffer)
@@ -430,129 +533,110 @@ namespace ResearchTotal
 
         private void DrawPresets(Rect rect)
         {
-            float gap = 6f;
-            float bw = (rect.width - gap * 4f) / 5f;
-            Rect vanilla = new Rect(rect.x, rect.y, bw, rect.height);
-            if (Widgets.ButtonText(vanilla, "Vanilla"))
+            if (PresetButton(rect, 0, Labels.Vanilla))
             {
-                settings.targetPoints = Mathf.Max(1f, ResearchTotalEngine.VanillaApparentTotal());
+                settings.targetPoints = floorStandard;
                 targetBuffer = FormatTarget(settings.targetPoints);
-                if (ResearchTotalEngine.HasColony())
-                {
-                    ResearchTotalEngine.RecalculateRemaining();
-                }
+                RecalculateIfInGame();
             }
 
-            DrawPreset(new Rect(rect.x + (bw + gap), rect.y, bw, rect.height), "1M", 1000000f);
-            DrawPreset(new Rect(rect.x + (bw + gap) * 2f, rect.y, bw, rect.height), "2.5M", 2500000f);
-            DrawPreset(new Rect(rect.x + (bw + gap) * 3f, rect.y, bw, rect.height), "5M", 5000000f);
-            DrawPreset(new Rect(rect.x + (bw + gap) * 4f, rect.y, bw, rect.height), "10M", 10000000f);
+            DrawPreset(rect, 1, "1M", 1000000f);
+            DrawPreset(rect, 2, "2.5M", 2500000f);
+            DrawPreset(rect, 3, "5M", 5000000f);
+            DrawPreset(rect, 4, "10M", 10000000f);
         }
 
-        private void DrawPreset(Rect rect, string label, float amount)
+        private void DrawPreset(Rect rect, int index, string label, float amount)
         {
-            if (!Widgets.ButtonText(rect, label))
+            if (!PresetButton(rect, index, label))
             {
                 return;
             }
 
-            settings.targetPoints = Mathf.Clamp(amount, Floor(), ResearchTotalEngine.MaxBudget);
+            settings.targetPoints = Mathf.Clamp(amount, floorStandard, ResearchTotalEngine.MaxBudget);
             targetBuffer = FormatTarget(settings.targetPoints);
-            if (ResearchTotalEngine.HasColony())
-            {
-                ResearchTotalEngine.RecalculateRemaining();
-            }
+            RecalculateIfInGame();
         }
 
         private void DrawAnomalyPresets(Rect rect)
         {
-            float gap = 6f;
-            float bw = (rect.width - gap * 4f) / 5f;
-            Rect vanilla = new Rect(rect.x, rect.y, bw, rect.height);
-            if (Widgets.ButtonText(vanilla, "Vanilla"))
+            if (PresetButton(rect, 0, Labels.Vanilla))
             {
-                settings.targetAnomalyPoints = Mathf.Max(1f, ResearchTotalEngine.VanillaAnomalyTotal());
+                settings.targetAnomalyPoints = floorAnomaly;
                 anomalyTargetBuffer = FormatTarget(settings.targetAnomalyPoints);
-                if (ResearchTotalEngine.HasColony())
-                {
-                    ResearchTotalEngine.RecalculateRemaining();
-                }
+                RecalculateIfInGame();
             }
 
-            DrawAnomalyPreset(new Rect(rect.x + (bw + gap), rect.y, bw, rect.height), "2.5k", 2500f);
-            DrawAnomalyPreset(new Rect(rect.x + (bw + gap) * 2f, rect.y, bw, rect.height), "5k", 5000f);
-            DrawAnomalyPreset(new Rect(rect.x + (bw + gap) * 3f, rect.y, bw, rect.height), "10k", 10000f);
-            DrawAnomalyPreset(new Rect(rect.x + (bw + gap) * 4f, rect.y, bw, rect.height), "25k", 25000f);
+            DrawAnomalyPreset(rect, 1, "2.5k", 2500f);
+            DrawAnomalyPreset(rect, 2, "5k", 5000f);
+            DrawAnomalyPreset(rect, 3, "10k", 10000f);
+            DrawAnomalyPreset(rect, 4, "25k", 25000f);
         }
 
-        private void DrawAnomalyPreset(Rect rect, string label, float amount)
+        private void DrawAnomalyPreset(Rect rect, int index, string label, float amount)
         {
-            if (!Widgets.ButtonText(rect, label))
+            if (!PresetButton(rect, index, label))
             {
                 return;
             }
 
-            settings.targetAnomalyPoints = Mathf.Clamp(amount, FloorAnomaly(), ResearchTotalEngine.MaxBudget);
+            settings.targetAnomalyPoints = Mathf.Clamp(amount, floorAnomaly, ResearchTotalEngine.MaxBudget);
             anomalyTargetBuffer = FormatTarget(settings.targetAnomalyPoints);
-            if (ResearchTotalEngine.HasColony())
+            RecalculateIfInGame();
+        }
+
+        private void DrawGravshipPresets(Rect rect)
+        {
+            if (PresetButton(rect, 0, Labels.Vanilla))
             {
-                ResearchTotalEngine.RecalculateRemaining();
+                settings.targetGravshipPoints = floorGravship;
+                gravTargetBuffer = FormatTarget(settings.targetGravshipPoints);
+                RecalculateIfInGame();
             }
+
+            DrawGravshipPreset(rect, 1, "5k", 5000f);
+            DrawGravshipPreset(rect, 2, "10k", 10000f);
+            DrawGravshipPreset(rect, 3, "15k", 15000f);
+            DrawGravshipPreset(rect, 4, "20k", 20000f);
+        }
+
+        private void DrawGravshipPreset(Rect rect, int index, string label, float amount)
+        {
+            if (!PresetButton(rect, index, label))
+            {
+                return;
+            }
+
+            settings.targetGravshipPoints = Mathf.Clamp(amount, floorGravship, ResearchTotalEngine.MaxBudget);
+            gravTargetBuffer = FormatTarget(settings.targetGravshipPoints);
+            RecalculateIfInGame();
+        }
+
+        // One of five equal buttons across the row.
+        private static bool PresetButton(Rect row, int index, string label)
+        {
+            float gap = 6f;
+            float bw = (row.width - gap * 4f) / 5f;
+            return Widgets.ButtonText(new Rect(row.x + (bw + gap) * index, row.y, bw, row.height), label);
         }
 
         private void DrawAnomalyWeights(Rect rect)
         {
             float gap = 6f;
             float w = (rect.width - gap) / 2f;
-            DrawEraField(new Rect(rect.x, rect.y, w, rect.height), "Basic", ref settings.anomalyBasic, ref bufferAnomalyBasic);
-            DrawEraField(new Rect(rect.x + w + gap, rect.y, w, rect.height), "Advanced", ref settings.anomalyAdvanced, ref bufferAnomalyAdvanced);
-        }
-
-        private void DrawGravshipPresets(Rect rect)
-        {
-            float gap = 6f;
-            float bw = (rect.width - gap * 4f) / 5f;
-            Rect vanilla = new Rect(rect.x, rect.y, bw, rect.height);
-            if (Widgets.ButtonText(vanilla, "Vanilla"))
-            {
-                settings.targetGravshipPoints = Mathf.Max(1f, ResearchTotalEngine.VanillaGravshipTotal());
-                gravTargetBuffer = FormatTarget(settings.targetGravshipPoints);
-                if (ResearchTotalEngine.HasColony())
-                {
-                    ResearchTotalEngine.RecalculateRemaining();
-                }
-            }
-
-            DrawGravshipPreset(new Rect(rect.x + (bw + gap), rect.y, bw, rect.height), "5k", 5000f);
-            DrawGravshipPreset(new Rect(rect.x + (bw + gap) * 2f, rect.y, bw, rect.height), "10k", 10000f);
-            DrawGravshipPreset(new Rect(rect.x + (bw + gap) * 3f, rect.y, bw, rect.height), "15k", 15000f);
-            DrawGravshipPreset(new Rect(rect.x + (bw + gap) * 4f, rect.y, bw, rect.height), "20k", 20000f);
-        }
-
-        private void DrawGravshipPreset(Rect rect, string label, float amount)
-        {
-            if (!Widgets.ButtonText(rect, label))
-            {
-                return;
-            }
-
-            settings.targetGravshipPoints = Mathf.Clamp(amount, FloorGravship(), ResearchTotalEngine.MaxBudget);
-            gravTargetBuffer = FormatTarget(settings.targetGravshipPoints);
-            if (ResearchTotalEngine.HasColony())
-            {
-                ResearchTotalEngine.RecalculateRemaining();
-            }
+            DrawEraField(new Rect(rect.x, rect.y, w, rect.height), Labels.Basic, ref settings.anomalyBasic, ref bufferAnomalyBasic);
+            DrawEraField(new Rect(rect.x + w + gap, rect.y, w, rect.height), Labels.Advanced, ref settings.anomalyAdvanced, ref bufferAnomalyAdvanced);
         }
 
         private void DrawGravshipWeights(Rect rect)
         {
             float gap = 6f;
             float w = (rect.width - gap * 4f) / 5f;
-            DrawEraField(new Rect(rect.x, rect.y, w, rect.height), "Neo", ref settings.gravNeolithic, ref bufferGravNeo);
-            DrawEraField(new Rect(rect.x + (w + gap), rect.y, w, rect.height), "Med", ref settings.gravMedieval, ref bufferGravMed);
-            DrawEraField(new Rect(rect.x + (w + gap) * 2f, rect.y, w, rect.height), "Ind", ref settings.gravIndustrial, ref bufferGravInd);
-            DrawEraField(new Rect(rect.x + (w + gap) * 3f, rect.y, w, rect.height), "Spa", ref settings.gravSpacer, ref bufferGravSpa);
-            DrawEraField(new Rect(rect.x + (w + gap) * 4f, rect.y, w, rect.height), "Ultra", ref settings.gravUltra, ref bufferGravUlt);
+            DrawEraField(new Rect(rect.x, rect.y, w, rect.height), Labels.Neolithic, ref settings.gravNeolithic, ref bufferGravNeo);
+            DrawEraField(new Rect(rect.x + (w + gap), rect.y, w, rect.height), Labels.Medieval, ref settings.gravMedieval, ref bufferGravMed);
+            DrawEraField(new Rect(rect.x + (w + gap) * 2f, rect.y, w, rect.height), Labels.Industrial, ref settings.gravIndustrial, ref bufferGravInd);
+            DrawEraField(new Rect(rect.x + (w + gap) * 3f, rect.y, w, rect.height), Labels.Spacer, ref settings.gravSpacer, ref bufferGravSpa);
+            DrawEraField(new Rect(rect.x + (w + gap) * 4f, rect.y, w, rect.height), Labels.Ultra, ref settings.gravUltra, ref bufferGravUlt);
         }
 
         private void DrawEraWeights(Rect rect)
@@ -564,19 +648,19 @@ namespace ResearchTotal
             float x = rect.x;
             if (tribals)
             {
-                DrawEraField(new Rect(x, rect.y, w, rect.height), "Ani", ref settings.eraAnimal, ref bufferAni);
+                DrawEraField(new Rect(x, rect.y, w, rect.height), Labels.Animal, ref settings.eraAnimal, ref bufferAni);
                 x += w + gap;
             }
 
-            DrawEraField(new Rect(x, rect.y, w, rect.height), "Neo", ref settings.eraNeolithic, ref bufferNeo);
+            DrawEraField(new Rect(x, rect.y, w, rect.height), Labels.Neolithic, ref settings.eraNeolithic, ref bufferNeo);
             x += w + gap;
-            DrawEraField(new Rect(x, rect.y, w, rect.height), "Med", ref settings.eraMedieval, ref bufferMed);
+            DrawEraField(new Rect(x, rect.y, w, rect.height), Labels.Medieval, ref settings.eraMedieval, ref bufferMed);
             x += w + gap;
-            DrawEraField(new Rect(x, rect.y, w, rect.height), "Ind", ref settings.eraIndustrial, ref bufferInd);
+            DrawEraField(new Rect(x, rect.y, w, rect.height), Labels.Industrial, ref settings.eraIndustrial, ref bufferInd);
             x += w + gap;
-            DrawEraField(new Rect(x, rect.y, w, rect.height), "Spa", ref settings.eraSpacer, ref bufferSpa);
+            DrawEraField(new Rect(x, rect.y, w, rect.height), Labels.Spacer, ref settings.eraSpacer, ref bufferSpa);
             x += w + gap;
-            DrawEraField(new Rect(x, rect.y, w, rect.height), "Ultra", ref settings.eraUltra, ref bufferUlt);
+            DrawEraField(new Rect(x, rect.y, w, rect.height), Labels.Ultra, ref settings.eraUltra, ref bufferUlt);
         }
 
         private static void DrawEraField(Rect rect, string label, ref float value, ref string buffer)
@@ -589,67 +673,20 @@ namespace ResearchTotal
             Widgets.TextFieldNumeric(rect.RightPart(0.58f).ContractedBy(0f, 2f), ref value, ref buffer, 0.25f, 10f);
         }
 
-        private static void DrawStats(Rect rect)
+        // stats: vanilla label, vanilla value, scaled value, completed value.
+        private static void DrawStats(Rect rect, string[] stats)
         {
-            float vanilla = ResearchTotalEngine.VanillaApparentTotal();
-            float target = ResearchTotalEngine.EffectiveTarget();
-            int count = ResearchTotalEngine.IncludedCount();
-            float ratio = vanilla > 0f ? target / vanilla : 0f;
             bool inColony = ResearchTotalEngine.HasColony();
             float row = rect.height / (inColony ? 3f : 2f);
-
-            DrawStatRow(new Rect(rect.x, rect.y, rect.width, row), "Vanilla tree", Pts(vanilla) + "   ·   " + count + " projects", false);
-            DrawStatRow(new Rect(rect.x, rect.y + row, rect.width, row), "Scaled total", Pts(target) + "   ·   " + ratio.ToString("0.00") + "x", true);
-            if (!inColony)
+            DrawStatRow(new Rect(rect.x, rect.y, rect.width, row), stats[0], stats[1], false);
+            DrawStatRow(new Rect(rect.x, rect.y + row, rect.width, row), Labels.ScaledTotal, stats[2], true);
+            if (inColony)
             {
-                return;
+                DrawStatRow(new Rect(rect.x, rect.y + row * 2f, rect.width, row), Labels.Completed, stats[3], false);
             }
-
-            float spent = ResearchTotalEngine.CurrentSpent();
-            DrawStatRow(new Rect(rect.x, rect.y + row * 2f, rect.width, row), "Completed and Total", Pts(spent) + " / " + Pts(target), false);
         }
 
-        private static void DrawAnomalyStats(Rect rect)
-        {
-            float vanilla = ResearchTotalEngine.VanillaAnomalyTotal();
-            float target = ResearchTotalEngine.EffectiveAnomalyTarget();
-            int count = ResearchTotalEngine.AnomalyCount();
-            float ratio = vanilla > 0f ? target / vanilla : 0f;
-            bool inColony = ResearchTotalEngine.HasColony();
-            float row = rect.height / (inColony ? 3f : 2f);
-
-            DrawStatRow(new Rect(rect.x, rect.y, rect.width, row), "Vanilla Anomaly", Pts(vanilla) + "   ·   " + count + " projects", false);
-            DrawStatRow(new Rect(rect.x, rect.y + row, rect.width, row), "Scaled total", Pts(target) + "   ·   " + ratio.ToString("0.00") + "x", true);
-            if (!inColony)
-            {
-                return;
-            }
-
-            float spent = ResearchTotalEngine.CurrentSpentAnomaly();
-            DrawStatRow(new Rect(rect.x, rect.y + row * 2f, rect.width, row), "Completed and Total", Pts(spent) + " / " + Pts(target), false);
-        }
-
-        private static void DrawGravshipStats(Rect rect)
-        {
-            float vanilla = ResearchTotalEngine.VanillaGravshipTotal();
-            float target = ResearchTotalEngine.EffectiveGravshipTarget();
-            int count = ResearchTotalEngine.GravshipCount();
-            float ratio = vanilla > 0f ? target / vanilla : 0f;
-            bool inColony = ResearchTotalEngine.HasColony();
-            float row = rect.height / (inColony ? 3f : 2f);
-
-            DrawStatRow(new Rect(rect.x, rect.y, rect.width, row), "Vanilla Gravtech", Pts(vanilla) + "   ·   " + count + " projects", false);
-            DrawStatRow(new Rect(rect.x, rect.y + row, rect.width, row), "Scaled total", Pts(target) + "   ·   " + ratio.ToString("0.00") + "x", true);
-            if (!inColony)
-            {
-                return;
-            }
-
-            float spent = ResearchTotalEngine.CurrentSpentGravship();
-            DrawStatRow(new Rect(rect.x, rect.y + row * 2f, rect.width, row), "Completed and Total", Pts(spent) + " / " + Pts(target), false);
-        }
-
-        private static void DrawEraTable(Rect rect, List<EraSlice> slices, string groupLabel)
+        private static void DrawEraTable(Rect rect, List<EraSlice> slices, EraSlice total, string groupLabel)
         {
             float headerH = 22f;
             DrawEraHeader(new Rect(rect.x, rect.y, rect.width, headerH), groupLabel);
@@ -659,22 +696,11 @@ namespace ResearchTotal
             }
 
             float rowH = Mathf.Min(24f, (rect.height - headerH) / (slices.Count + 1));
-            int techs = 0;
-            float vanilla = 0f;
-            float scaled = 0f;
             for (int i = 0; i < slices.Count; i++)
             {
-                EraSlice slice = slices[i];
-                techs += slice.count;
-                vanilla += slice.vanilla;
-                scaled += slice.scaled;
-                DrawEraRow(new Rect(rect.x, rect.y + headerH + rowH * i, rect.width, rowH), slice, i % 2 == 0);
+                DrawEraRow(new Rect(rect.x, rect.y + headerH + rowH * i, rect.width, rowH), slices[i], i % 2 == 0);
             }
 
-            EraSlice total = new EraSlice("Total");
-            total.count = techs;
-            total.vanilla = vanilla;
-            total.scaled = scaled;
             DrawEraTotal(new Rect(rect.x, rect.y + headerH + rowH * slices.Count, rect.width, rowH), total);
         }
 
@@ -684,9 +710,9 @@ namespace ResearchTotal
             Text.Anchor = TextAnchor.MiddleLeft;
             Widgets.Label(Col(rect, 0f, 0.28f), groupLabel);
             Text.Anchor = TextAnchor.MiddleRight;
-            Widgets.Label(Col(rect, 0.28f, 0.14f), "Techs");
-            Widgets.Label(Col(rect, 0.42f, 0.29f), "Vanilla");
-            Widgets.Label(Col(rect, 0.71f, 0.29f), "Scaled");
+            Widgets.Label(Col(rect, 0.28f, 0.14f), Labels.Techs);
+            Widgets.Label(Col(rect, 0.42f, 0.29f), Labels.Vanilla);
+            Widgets.Label(Col(rect, 0.71f, 0.29f), Labels.Scaled);
             Text.Anchor = TextAnchor.UpperLeft;
             GUI.color = Color.white;
         }
@@ -703,10 +729,10 @@ namespace ResearchTotal
             Widgets.Label(Col(rect, 0f, 0.28f), slice.label);
             GUI.color = ValueColor;
             Text.Anchor = TextAnchor.MiddleRight;
-            Widgets.Label(Col(rect, 0.28f, 0.14f), slice.count.ToString());
-            Widgets.Label(Col(rect, 0.42f, 0.29f), Pts(slice.vanilla));
+            Widgets.Label(Col(rect, 0.28f, 0.14f), slice.countText);
+            Widgets.Label(Col(rect, 0.42f, 0.29f), slice.vanillaText);
             GUI.color = AccentColor;
-            Widgets.Label(Col(rect, 0.71f, 0.29f), Pts(slice.scaled));
+            Widgets.Label(Col(rect, 0.71f, 0.29f), slice.scaledText);
             Text.Anchor = TextAnchor.UpperLeft;
             GUI.color = Color.white;
         }
@@ -718,9 +744,9 @@ namespace ResearchTotal
             GUI.color = AccentColor;
             Widgets.Label(Col(rect, 0f, 0.28f), slice.label);
             Text.Anchor = TextAnchor.MiddleRight;
-            Widgets.Label(Col(rect, 0.28f, 0.14f), slice.count.ToString());
-            Widgets.Label(Col(rect, 0.42f, 0.29f), Pts(slice.vanilla));
-            Widgets.Label(Col(rect, 0.71f, 0.29f), Pts(slice.scaled));
+            Widgets.Label(Col(rect, 0.28f, 0.14f), slice.countText);
+            Widgets.Label(Col(rect, 0.42f, 0.29f), slice.vanillaText);
+            Widgets.Label(Col(rect, 0.71f, 0.29f), slice.scaledText);
             Text.Anchor = TextAnchor.UpperLeft;
             GUI.color = Color.white;
         }
@@ -744,7 +770,7 @@ namespace ResearchTotal
 
         private void ClampAll()
         {
-            settings.targetPoints = Mathf.Clamp(settings.targetPoints, Floor(), ResearchTotalEngine.MaxBudget);
+            settings.targetPoints = Mathf.Clamp(settings.targetPoints, floorStandard, ResearchTotalEngine.MaxBudget);
             settings.roundTo = Mathf.Clamp(Mathf.Round(settings.roundTo), 1f, 10000f);
             settings.eraAnimal = ResearchTotalSettings.ClampEra(settings.eraAnimal, 1.00f);
             settings.eraNeolithic = ResearchTotalSettings.ClampEra(settings.eraNeolithic, 1.00f);
@@ -752,32 +778,17 @@ namespace ResearchTotal
             settings.eraIndustrial = ResearchTotalSettings.ClampEra(settings.eraIndustrial, 1.50f);
             settings.eraSpacer = ResearchTotalSettings.ClampEra(settings.eraSpacer, 2.00f);
             settings.eraUltra = ResearchTotalSettings.ClampEra(settings.eraUltra, 2.50f);
-            settings.targetAnomalyPoints = Mathf.Clamp(settings.targetAnomalyPoints, FloorAnomaly(), ResearchTotalEngine.MaxBudget);
+            settings.targetAnomalyPoints = Mathf.Clamp(settings.targetAnomalyPoints, floorAnomaly, ResearchTotalEngine.MaxBudget);
             settings.roundAnomalyTo = Mathf.Clamp(Mathf.Round(settings.roundAnomalyTo), 1f, 10000f);
             settings.anomalyBasic = ResearchTotalSettings.ClampEra(settings.anomalyBasic, 1.00f);
             settings.anomalyAdvanced = ResearchTotalSettings.ClampEra(settings.anomalyAdvanced, 1.50f);
-            settings.targetGravshipPoints = Mathf.Clamp(settings.targetGravshipPoints, FloorGravship(), ResearchTotalEngine.MaxBudget);
+            settings.targetGravshipPoints = Mathf.Clamp(settings.targetGravshipPoints, floorGravship, ResearchTotalEngine.MaxBudget);
             settings.roundGravshipTo = Mathf.Clamp(Mathf.Round(settings.roundGravshipTo), 1f, 10000f);
             settings.gravNeolithic = ResearchTotalSettings.ClampEra(settings.gravNeolithic, 1.00f);
             settings.gravMedieval = ResearchTotalSettings.ClampEra(settings.gravMedieval, 1.15f);
             settings.gravIndustrial = ResearchTotalSettings.ClampEra(settings.gravIndustrial, 1.50f);
             settings.gravSpacer = ResearchTotalSettings.ClampEra(settings.gravSpacer, 2.00f);
             settings.gravUltra = ResearchTotalSettings.ClampEra(settings.gravUltra, 2.50f);
-        }
-
-        private static float Floor()
-        {
-            return Mathf.Max(1f, ResearchTotalEngine.VanillaApparentTotal());
-        }
-
-        private static float FloorAnomaly()
-        {
-            return Mathf.Max(1f, ResearchTotalEngine.VanillaAnomalyTotal());
-        }
-
-        private static float FloorGravship()
-        {
-            return Mathf.Max(1f, ResearchTotalEngine.VanillaGravshipTotal());
         }
 
         private static float TableBlockHeight(int rows)
@@ -794,14 +805,15 @@ namespace ResearchTotal
             return h;
         }
 
-        private float MeasureContentHeight(float width, List<EraSlice> eraSlices, List<EraSlice> anomalySlices, List<EraSlice> gravshipSlices)
+        private float MeasureContentHeight(float width)
         {
+            MeasureNotes(width);
             float h = HeaderBlockHeight();
             if (standardExpanded)
             {
                 h += 36f + 12f + 24f + 38f + 40f + 24f + 40f;
                 h += TableBlockHeight(eraSlices.Count) + 8f;
-                h += ResearchTotalEngine.HasColony() ? 72f : 52f;
+                h += SummaryHeight();
             }
 
             if (ResearchTotalEngine.AnomalyActive())
@@ -809,10 +821,10 @@ namespace ResearchTotal
                 h += 8f + HeaderBlockHeight();
                 if (anomalyExpanded)
                 {
-                    h += NoteHeight(AnomalyNote, width);
+                    h += anomalyNoteHeight + 8f;
                     h += 36f + 24f + 38f + 40f + 24f + 40f;
                     h += TableBlockHeight(anomalySlices.Count) + 8f;
-                    h += ResearchTotalEngine.HasColony() ? 72f : 52f;
+                    h += SummaryHeight();
                 }
             }
 
@@ -821,10 +833,10 @@ namespace ResearchTotal
                 h += 8f + HeaderBlockHeight();
                 if (gravshipExpanded)
                 {
-                    h += NoteHeight(GravshipNote, width);
+                    h += gravshipNoteHeight + 8f;
                     h += 36f + 12f + 24f + 38f + 40f + 24f + 40f;
                     h += TableBlockHeight(gravshipSlices.Count) + 8f;
-                    h += ResearchTotalEngine.HasColony() ? 72f : 52f;
+                    h += SummaryHeight();
                 }
             }
 
@@ -835,11 +847,6 @@ namespace ResearchTotal
         private static string FormatTarget(float value)
         {
             return Mathf.RoundToInt(Mathf.Clamp(value, 0f, ResearchTotalEngine.MaxBudget)).ToString(CultureInfo.InvariantCulture);
-        }
-
-        private static string Pts(float value)
-        {
-            return Mathf.RoundToInt(value).ToString("N0");
         }
     }
 }

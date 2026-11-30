@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <ResearchTotal_Standard>Standard Research</ResearchTotal_Standard>
+  <ResearchTotal_StandardTip>Bench research. All standard techs scale to this total. Anomaly knowledge and Gravtech are separate when those mods are active.</ResearchTotal_StandardTip>
+  <ResearchTotal_Anomaly>Anomaly</ResearchTotal_Anomaly>
+  <ResearchTotal_AnomalyTip>Dark study uses knowledge, not bench research points. This total is separate from the tech tree. Tech-level penalties do not apply.</ResearchTotal_AnomalyTip>
+  <ResearchTotal_AnomalyNote>Entity study uses knowledge, not bench research points. This total is separate from the tech tree above. Tech-level penalties do not apply.</ResearchTotal_AnomalyNote>
+  <ResearchTotal_Gravship>Vanilla Gravship Expanded</ResearchTotal_Gravship>
+  <ResearchTotal_GravshipTip>Gravtech research from Vanilla Gravship Expanded. This total is separate from the main tech tree.</ResearchTotal_GravshipTip>
+  <ResearchTotal_GravshipNote>Gravtech is researched with gravdata, not the bench. These projects are pulled out of the main total when Vanilla Gravship Expanded is installed.</ResearchTotal_GravshipNote>
+  <ResearchTotal_ResetTip>Reset {0} to defaults.</ResearchTotal_ResetTip>
+  <ResearchTotal_RoundTo>Round to nearest</ResearchTotal_RoundTo>
+  <ResearchTotal_RoundKnowledgeTo>Round knowledge to nearest</ResearchTotal_RoundKnowledgeTo>
+  <ResearchTotal_PointTarget>Research point target</ResearchTotal_PointTarget>
+  <ResearchTotal_KnowledgeTarget>Knowledge target</ResearchTotal_KnowledgeTarget>
+  <ResearchTotal_EraWeights>Era weights  ·  later eras take more of the target because research gets faster</ResearchTotal_EraWeights>
+  <ResearchTotal_CategoryWeights>Category weights  ·  Advanced takes more of the target by default</ResearchTotal_CategoryWeights>
+  <ResearchTotal_Vanilla>Vanilla</ResearchTotal_Vanilla>
+  <ResearchTotal_AnimalShort>Ani</ResearchTotal_AnimalShort>
+  <ResearchTotal_NeolithicShort>Neo</ResearchTotal_NeolithicShort>
+  <ResearchTotal_MedievalShort>Med</ResearchTotal_MedievalShort>
+  <ResearchTotal_IndustrialShort>Ind</ResearchTotal_IndustrialShort>
+  <ResearchTotal_SpacerShort>Spa</ResearchTotal_SpacerShort>
+  <ResearchTotal_UltraShort>Ultra</ResearchTotal_UltraShort>
+  <ResearchTotal_Era>Era</ResearchTotal_Era>
+  <ResearchTotal_Category>Category</ResearchTotal_Category>
+  <ResearchTotal_Techs>Techs</ResearchTotal_Techs>
+  <ResearchTotal_Scaled>Scaled</ResearchTotal_Scaled>
+  <ResearchTotal_Total>Total</ResearchTotal_Total>
+  <ResearchTotal_VanillaTree>Vanilla tree</ResearchTotal_VanillaTree>
+  <ResearchTotal_VanillaAnomaly>Vanilla Anomaly</ResearchTotal_VanillaAnomaly>
+  <ResearchTotal_VanillaGravtech>Vanilla Gravtech</ResearchTotal_VanillaGravtech>
+  <ResearchTotal_ScaledTotal>Scaled total</ResearchTotal_ScaledTotal>
+  <ResearchTotal_Completed>Completed and Total</ResearchTotal_Completed>
+  <ResearchTotal_VanillaValue>{0}   ·   {1} projects</ResearchTotal_VanillaValue>
+  <ResearchTotal_ScaledValue>{0}   ·   {1}x</ResearchTotal_ScaledValue>
+</LanguageData>

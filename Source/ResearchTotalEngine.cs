@@ -15,6 +15,10 @@ namespace ResearchTotal
         public const string TribalsPackageId = "OskarPotocki.VFE.Tribals";
 
         private static readonly FieldInfo ProgressField = AccessTools.Field(typeof(ResearchManager), "progress");
+        // Anomaly projects keep their progress here instead of in progress.
+        private static readonly FieldInfo KnowledgeField = AccessTools.Field(typeof(ResearchManager), "anomalyKnowledge");
+        private static readonly bool gravshipActive = ModsConfig.IsActive(GravshipPackageId);
+        private static readonly bool tribalsActive = ModsConfig.IsActive(TribalsPackageId);
         private static readonly Dictionary<ResearchProjectDef, float> originalCosts = new Dictionary<ResearchProjectDef, float>();
         private static readonly Dictionary<ResearchProjectDef, ResearchPool> poolByProject = new Dictionary<ResearchProjectDef, ResearchPool>();
         private static readonly List<ResearchProjectDef> includedProjects = new List<ResearchProjectDef>();
@@ -91,12 +95,12 @@ namespace ResearchTotal
 
         public static bool GravshipActive()
         {
-            return ModsConfig.IsActive(GravshipPackageId);
+            return gravshipActive;
         }
 
         public static bool TribalsActive()
         {
-            return ModsConfig.IsActive(TribalsPackageId);
+            return tribalsActive;
         }
 
         public static bool IsGravshipProject(ResearchProjectDef proj)
@@ -399,23 +403,15 @@ namespace ResearchTotal
                 return;
             }
 
-            Dictionary<ResearchProjectDef, float> progress = GetProgressDict();
-            if (progress == null)
-            {
-                return;
-            }
-
             snapping = true;
             try
             {
                 foreach (ResearchProjectDef proj in finishedSet)
                 {
-                    if (!IsIncluded(proj))
+                    if (IsIncluded(proj))
                     {
-                        continue;
+                        SetProgress(proj, GetAssignedOrOriginal(proj));
                     }
-
-                    progress[proj] = GetAssignedOrOriginal(proj);
                 }
             }
             finally
@@ -592,16 +588,16 @@ namespace ResearchTotal
 
         public static List<EraSlice> BuildAnomalySlices()
         {
-            EraSlice[] buckets =
-            {
-                new EraSlice("Basic"),
-                new EraSlice("Advanced")
-            };
-
             if (!AnomalyActive())
             {
                 return new List<EraSlice>();
             }
+
+            EraSlice[] buckets =
+            {
+                new EraSlice(KnowledgeCategoryDefOf.Basic.LabelCap),
+                new EraSlice(KnowledgeCategoryDefOf.Advanced.LabelCap)
+            };
 
             float weightSum = 0f;
             for (int i = 0; i < anomalyProjects.Count; i++)
@@ -631,6 +627,7 @@ namespace ResearchTotal
             {
                 if (buckets[i].count > 0)
                 {
+                    buckets[i].Format();
                     list.Add(buckets[i]);
                 }
             }
@@ -641,24 +638,7 @@ namespace ResearchTotal
         public static List<EraSlice> BuildEraSlices()
         {
             bool tribals = TribalsActive();
-            EraSlice[] buckets = tribals
-                ? new[]
-                {
-                    new EraSlice("Animal"),
-                    new EraSlice("Neolithic"),
-                    new EraSlice("Medieval"),
-                    new EraSlice("Industrial"),
-                    new EraSlice("Spacer"),
-                    new EraSlice("Ultra")
-                }
-                : new[]
-                {
-                    new EraSlice("Neolithic"),
-                    new EraSlice("Medieval"),
-                    new EraSlice("Industrial"),
-                    new EraSlice("Spacer"),
-                    new EraSlice("Ultra")
-                };
+            EraSlice[] buckets = Buckets(tribals ? TribalEraLevels : EraLevels);
 
             TechLevel tech = PlayerTechLevel();
             float weightSum = 0f;
@@ -690,6 +670,7 @@ namespace ResearchTotal
             {
                 if (buckets[i].count > 0)
                 {
+                    buckets[i].Format();
                     list.Add(buckets[i]);
                 }
             }
@@ -699,19 +680,12 @@ namespace ResearchTotal
 
         public static List<EraSlice> BuildGravshipSlices()
         {
-            EraSlice[] buckets =
-            {
-                new EraSlice("Neolithic"),
-                new EraSlice("Medieval"),
-                new EraSlice("Industrial"),
-                new EraSlice("Spacer"),
-                new EraSlice("Ultra")
-            };
-
             if (!GravshipActive())
             {
                 return new List<EraSlice>();
             }
+
+            EraSlice[] buckets = Buckets(EraLevels);
 
             TechLevel tech = PlayerTechLevel();
             float weightSum = 0f;
@@ -744,6 +718,7 @@ namespace ResearchTotal
             {
                 if (buckets[i].count > 0)
                 {
+                    buckets[i].Format();
                     list.Add(buckets[i]);
                 }
             }
@@ -771,6 +746,20 @@ namespace ResearchTotal
             }
 
             return OriginalCost(proj) * proj.CostFactor(colonyTech) * EraWeight(proj);
+        }
+
+        private static readonly TechLevel[] EraLevels = { TechLevel.Neolithic, TechLevel.Medieval, TechLevel.Industrial, TechLevel.Spacer, TechLevel.Ultra };
+        private static readonly TechLevel[] TribalEraLevels = { TechLevel.Animal, TechLevel.Neolithic, TechLevel.Medieval, TechLevel.Industrial, TechLevel.Spacer, TechLevel.Ultra };
+
+        private static EraSlice[] Buckets(TechLevel[] levels)
+        {
+            EraSlice[] buckets = new EraSlice[levels.Length];
+            for (int i = 0; i < levels.Length; i++)
+            {
+                buckets[i] = new EraSlice(levels[i].ToStringHuman().CapitalizeFirst());
+            }
+
+            return buckets;
         }
 
         private static int StandardEraIndex(TechLevel level)
@@ -991,7 +980,6 @@ namespace ResearchTotal
                 return;
             }
 
-            Dictionary<ResearchProjectDef, float> progress = GetProgressDict();
             for (int i = 0; i < nodes.Count; i++)
             {
                 ResearchProjectDef proj = nodes[i];
@@ -1000,7 +988,7 @@ namespace ResearchTotal
                 float cost = factor > 0f ? share / factor : share;
                 cost = ApplyRounding(cost, StepOf(proj));
                 cost = Mathf.Max(OriginalCost(proj), cost);
-                float progressNow = ProgressOf(proj, progress);
+                float progressNow = ProgressOf(proj);
                 if (progressNow > cost)
                 {
                     cost = progressNow;
@@ -1009,10 +997,10 @@ namespace ResearchTotal
                 current.assignedCosts[proj] = cost;
             }
 
-            RemainderPass(nodes, budgetApparent, tech, progress);
+            RemainderPass(nodes, budgetApparent, tech);
         }
 
-        private static void RemainderPass(List<ResearchProjectDef> nodes, float budgetApparent, TechLevel tech, Dictionary<ResearchProjectDef, float> progress)
+        private static void RemainderPass(List<ResearchProjectDef> nodes, float budgetApparent, TechLevel tech)
         {
             nodes.Sort(delegate (ResearchProjectDef a, ResearchProjectDef b)
             {
@@ -1052,7 +1040,7 @@ namespace ResearchTotal
 
                     float oldCost = GetAssignedOrOriginal(proj);
                     float newCost = Mathf.Max(OriginalCost(proj), oldCost + deltaCost);
-                    float progressNow = ProgressOf(proj, progress);
+                    float progressNow = ProgressOf(proj);
                     if (progressNow > newCost)
                     {
                         newCost = progressNow;
@@ -1093,7 +1081,7 @@ namespace ResearchTotal
                 }
 
                 float progress = manager.GetProgress(proj);
-                if (progress >= OriginalCost(proj) - 0.01f || progress >= GetAssignedOrOriginal(proj) - 0.01f)
+                if (progress >= GetAssignedOrOriginal(proj) - 0.01f)
                 {
                     finishedSet.Add(proj);
                     if (!current.finishedProjects.Contains(proj))
@@ -1269,7 +1257,7 @@ namespace ResearchTotal
             return Mathf.Round(value / step) * step;
         }
 
-        private static TechLevel PlayerTechLevel()
+        public static TechLevel PlayerTechLevel()
         {
             // No world at the main menu, where Faction.OfPlayer throws.
             if (Find.World?.factionManager != null && Faction.OfPlayerSilentFail?.def != null)
@@ -1280,29 +1268,30 @@ namespace ResearchTotal
             return TechLevel.Industrial;
         }
 
-        private static Dictionary<ResearchProjectDef, float> GetProgressDict()
+        // The table ResearchManager.GetProgress reads for this project.
+        private static Dictionary<ResearchProjectDef, float> ProgressTable(ResearchProjectDef proj)
         {
-            if (Find.ResearchManager == null || ProgressField == null)
+            if (Find.ResearchManager == null)
             {
                 return null;
             }
 
-            return ProgressField.GetValue(Find.ResearchManager) as Dictionary<ResearchProjectDef, float>;
+            FieldInfo field = proj.baseCost > 0f ? ProgressField : KnowledgeField;
+            return field?.GetValue(Find.ResearchManager) as Dictionary<ResearchProjectDef, float>;
         }
 
-        private static float ProgressOf(ResearchProjectDef proj, Dictionary<ResearchProjectDef, float> progress)
+        public static void SetProgress(ResearchProjectDef proj, float value)
         {
-            if (progress != null && progress.TryGetValue(proj, out float value))
+            Dictionary<ResearchProjectDef, float> table = ProgressTable(proj);
+            if (table != null)
             {
-                return value;
+                table[proj] = value;
             }
+        }
 
-            if (Find.ResearchManager != null)
-            {
-                return Find.ResearchManager.GetProgress(proj);
-            }
-
-            return 0f;
+        private static float ProgressOf(ResearchProjectDef proj)
+        {
+            return Find.ResearchManager != null ? Find.ResearchManager.GetProgress(proj) : 0f;
         }
     }
 }

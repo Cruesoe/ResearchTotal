@@ -1291,9 +1291,10 @@ namespace ResearchTotal
 
         private static TechLevel PlayerTechLevel()
         {
-            if (Faction.OfPlayer != null && Faction.OfPlayer.def != null)
+            // No world at the main menu, where Faction.OfPlayer throws.
+            if (Find.World?.factionManager != null && Faction.OfPlayerSilentFail?.def != null)
             {
-                return Faction.OfPlayer.def.techLevel;
+                return Faction.OfPlayerSilentFail.def.techLevel;
             }
 
             return TechLevel.Industrial;

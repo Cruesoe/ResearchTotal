@@ -25,3 +25,6 @@ Not compatible with Research Inflation, because both change research costs.
 A new save is recommended. Adding it to an existing save won't break anything, but some costs may look odd.
 
 Please let me know how it went: did you find a 5 million point game hard or easy? How high do you dare go?
+
+[h2]Discord[/h2]
+Questions, bug reports and suggestions are welcome on [url=https://discord.gg/3Sfwq5C7np]Discord[/url].

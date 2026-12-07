@@ -50,9 +50,6 @@ namespace ResearchTotal
         private readonly float[] inputs = new float[24];
         private readonly float[] cachedInputs = new float[24];
         private bool cacheBuilt;
-        private float floorStandard = 1f;
-        private float floorAnomaly = 1f;
-        private float floorGravship = 1f;
         private List<EraSlice> eraSlices = NoSlices;
         private List<EraSlice> anomalySlices = NoSlices;
         private List<EraSlice> gravshipSlices = NoSlices;
@@ -163,9 +160,6 @@ namespace ResearchTotal
             float vanilla = ResearchTotalEngine.VanillaApparentTotal();
             float vanillaAnomaly = ResearchTotalEngine.VanillaAnomalyTotal();
             float vanillaGravship = ResearchTotalEngine.VanillaGravshipTotal();
-            floorStandard = Mathf.Max(1f, vanilla);
-            floorAnomaly = Mathf.Max(1f, vanillaAnomaly);
-            floorGravship = Mathf.Max(1f, vanillaGravship);
 
             eraSlices = ResearchTotalEngine.BuildEraSlices();
             anomalySlices = ResearchTotalEngine.AnomalyActive() ? ResearchTotalEngine.BuildAnomalySlices() : NoSlices;
@@ -175,11 +169,11 @@ namespace ResearchTotal
             gravshipTotal = TotalOf(gravshipSlices);
 
             standardStats = Stats(Labels.VanillaTree, vanilla, ResearchTotalEngine.IncludedCount(),
-                Mathf.Clamp(ResearchTotalEngine.CurrentTarget(), floorStandard, ResearchTotalEngine.MaxBudget), ResearchTotalEngine.CurrentSpent());
+                Mathf.Clamp(ResearchTotalEngine.CurrentTarget(), 1f, ResearchTotalEngine.MaxBudget), ResearchTotalEngine.CurrentSpent());
             anomalyStats = Stats(Labels.VanillaAnomaly, vanillaAnomaly, ResearchTotalEngine.AnomalyCount(),
-                Mathf.Clamp(ResearchTotalEngine.CurrentAnomalyTarget(), floorAnomaly, ResearchTotalEngine.MaxBudget), ResearchTotalEngine.CurrentSpentAnomaly());
+                Mathf.Clamp(ResearchTotalEngine.CurrentAnomalyTarget(), 1f, ResearchTotalEngine.MaxBudget), ResearchTotalEngine.CurrentSpentAnomaly());
             gravshipStats = Stats(Labels.VanillaGravtech, vanillaGravship, ResearchTotalEngine.GravshipCount(),
-                Mathf.Clamp(ResearchTotalEngine.CurrentGravshipTarget(), floorGravship, ResearchTotalEngine.MaxBudget), ResearchTotalEngine.CurrentSpentGravship());
+                Mathf.Clamp(ResearchTotalEngine.CurrentGravshipTarget(), 1f, ResearchTotalEngine.MaxBudget), ResearchTotalEngine.CurrentSpentGravship());
         }
 
         private void FillInputs()
@@ -371,7 +365,7 @@ namespace ResearchTotal
             y += 12f;
 
             y = DrawCaption(start.x, y, w, Labels.PointTarget);
-            DrawTargetField(new Rect(start.x, y, w, 30f), ref settings.targetPoints, ref targetBuffer, floorStandard, ResearchTotalEngine.MaxBudget);
+            DrawTargetField(new Rect(start.x, y, w, 30f), ref settings.targetPoints, ref targetBuffer, 1f, ResearchTotalEngine.MaxBudget);
             y += 38f;
 
             DrawPresets(new Rect(start.x, y, w, 28f));
@@ -395,7 +389,7 @@ namespace ResearchTotal
             y += 36f;
 
             y = DrawCaption(start.x, y, w, Labels.KnowledgeTarget);
-            DrawTargetField(new Rect(start.x, y, w, 30f), ref settings.targetAnomalyPoints, ref anomalyTargetBuffer, floorAnomaly, ResearchTotalEngine.MaxBudget);
+            DrawTargetField(new Rect(start.x, y, w, 30f), ref settings.targetAnomalyPoints, ref anomalyTargetBuffer, 1f, ResearchTotalEngine.MaxBudget);
             y += 38f;
 
             DrawAnomalyPresets(new Rect(start.x, y, w, 28f));
@@ -422,7 +416,7 @@ namespace ResearchTotal
             y += 12f;
 
             y = DrawCaption(start.x, y, w, Labels.PointTarget);
-            DrawTargetField(new Rect(start.x, y, w, 30f), ref settings.targetGravshipPoints, ref gravTargetBuffer, floorGravship, ResearchTotalEngine.MaxBudget);
+            DrawTargetField(new Rect(start.x, y, w, 30f), ref settings.targetGravshipPoints, ref gravTargetBuffer, 1f, ResearchTotalEngine.MaxBudget);
             y += 38f;
 
             DrawGravshipPresets(new Rect(start.x, y, w, 28f));
@@ -535,7 +529,7 @@ namespace ResearchTotal
         {
             if (PresetButton(rect, 0, Labels.Vanilla))
             {
-                settings.targetPoints = floorStandard;
+                settings.targetPoints = 1f;
                 targetBuffer = FormatTarget(settings.targetPoints);
                 RecalculateIfInGame();
             }
@@ -553,7 +547,7 @@ namespace ResearchTotal
                 return;
             }
 
-            settings.targetPoints = Mathf.Clamp(amount, floorStandard, ResearchTotalEngine.MaxBudget);
+            settings.targetPoints = Mathf.Clamp(amount, 1f, ResearchTotalEngine.MaxBudget);
             targetBuffer = FormatTarget(settings.targetPoints);
             RecalculateIfInGame();
         }
@@ -562,7 +556,7 @@ namespace ResearchTotal
         {
             if (PresetButton(rect, 0, Labels.Vanilla))
             {
-                settings.targetAnomalyPoints = floorAnomaly;
+                settings.targetAnomalyPoints = 1f;
                 anomalyTargetBuffer = FormatTarget(settings.targetAnomalyPoints);
                 RecalculateIfInGame();
             }
@@ -580,7 +574,7 @@ namespace ResearchTotal
                 return;
             }
 
-            settings.targetAnomalyPoints = Mathf.Clamp(amount, floorAnomaly, ResearchTotalEngine.MaxBudget);
+            settings.targetAnomalyPoints = Mathf.Clamp(amount, 1f, ResearchTotalEngine.MaxBudget);
             anomalyTargetBuffer = FormatTarget(settings.targetAnomalyPoints);
             RecalculateIfInGame();
         }
@@ -589,7 +583,7 @@ namespace ResearchTotal
         {
             if (PresetButton(rect, 0, Labels.Vanilla))
             {
-                settings.targetGravshipPoints = floorGravship;
+                settings.targetGravshipPoints = 1f;
                 gravTargetBuffer = FormatTarget(settings.targetGravshipPoints);
                 RecalculateIfInGame();
             }
@@ -607,7 +601,7 @@ namespace ResearchTotal
                 return;
             }
 
-            settings.targetGravshipPoints = Mathf.Clamp(amount, floorGravship, ResearchTotalEngine.MaxBudget);
+            settings.targetGravshipPoints = Mathf.Clamp(amount, 1f, ResearchTotalEngine.MaxBudget);
             gravTargetBuffer = FormatTarget(settings.targetGravshipPoints);
             RecalculateIfInGame();
         }
@@ -770,7 +764,7 @@ namespace ResearchTotal
 
         private void ClampAll()
         {
-            settings.targetPoints = Mathf.Clamp(settings.targetPoints, floorStandard, ResearchTotalEngine.MaxBudget);
+            settings.targetPoints = Mathf.Clamp(settings.targetPoints, 1f, ResearchTotalEngine.MaxBudget);
             settings.roundTo = Mathf.Clamp(Mathf.Round(settings.roundTo), 1f, 10000f);
             settings.eraAnimal = ResearchTotalSettings.ClampEra(settings.eraAnimal, 1.00f);
             settings.eraNeolithic = ResearchTotalSettings.ClampEra(settings.eraNeolithic, 1.00f);
@@ -778,11 +772,11 @@ namespace ResearchTotal
             settings.eraIndustrial = ResearchTotalSettings.ClampEra(settings.eraIndustrial, 1.50f);
             settings.eraSpacer = ResearchTotalSettings.ClampEra(settings.eraSpacer, 2.00f);
             settings.eraUltra = ResearchTotalSettings.ClampEra(settings.eraUltra, 2.50f);
-            settings.targetAnomalyPoints = Mathf.Clamp(settings.targetAnomalyPoints, floorAnomaly, ResearchTotalEngine.MaxBudget);
+            settings.targetAnomalyPoints = Mathf.Clamp(settings.targetAnomalyPoints, 1f, ResearchTotalEngine.MaxBudget);
             settings.roundAnomalyTo = Mathf.Clamp(Mathf.Round(settings.roundAnomalyTo), 1f, 10000f);
             settings.anomalyBasic = ResearchTotalSettings.ClampEra(settings.anomalyBasic, 1.00f);
             settings.anomalyAdvanced = ResearchTotalSettings.ClampEra(settings.anomalyAdvanced, 1.50f);
-            settings.targetGravshipPoints = Mathf.Clamp(settings.targetGravshipPoints, floorGravship, ResearchTotalEngine.MaxBudget);
+            settings.targetGravshipPoints = Mathf.Clamp(settings.targetGravshipPoints, 1f, ResearchTotalEngine.MaxBudget);
             settings.roundGravshipTo = Mathf.Clamp(Mathf.Round(settings.roundGravshipTo), 1f, 10000f);
             settings.gravNeolithic = ResearchTotalSettings.ClampEra(settings.gravNeolithic, 1.00f);
             settings.gravMedieval = ResearchTotalSettings.ClampEra(settings.gravMedieval, 1.15f);

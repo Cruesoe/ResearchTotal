@@ -529,7 +529,7 @@ namespace ResearchTotal
         {
             if (PresetButton(rect, 0, Labels.Vanilla))
             {
-                settings.targetPoints = 1f;
+                settings.targetPoints = Mathf.Max(1f, ResearchTotalEngine.VanillaApparentTotal());
                 targetBuffer = FormatTarget(settings.targetPoints);
                 RecalculateIfInGame();
             }
@@ -556,7 +556,7 @@ namespace ResearchTotal
         {
             if (PresetButton(rect, 0, Labels.Vanilla))
             {
-                settings.targetAnomalyPoints = 1f;
+                settings.targetAnomalyPoints = Mathf.Max(1f, ResearchTotalEngine.VanillaAnomalyTotal());
                 anomalyTargetBuffer = FormatTarget(settings.targetAnomalyPoints);
                 RecalculateIfInGame();
             }
@@ -583,7 +583,7 @@ namespace ResearchTotal
         {
             if (PresetButton(rect, 0, Labels.Vanilla))
             {
-                settings.targetGravshipPoints = 1f;
+                settings.targetGravshipPoints = Mathf.Max(1f, ResearchTotalEngine.VanillaGravshipTotal());
                 gravTargetBuffer = FormatTarget(settings.targetGravshipPoints);
                 RecalculateIfInGame();
             }

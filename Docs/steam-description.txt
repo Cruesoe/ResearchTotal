@@ -4,7 +4,7 @@ It's hard to scale up a tech tree, so I looked at it the other way: what if it w
 
 [h2]Features[/h2]
 [list]
-[*]All research projects are adjusted so the whole tree costs the total you set, give or take small rounding.
+[*]All research projects are adjusted so the whole tree costs the total you set, above or below vanilla's, give or take small rounding.
 [*]Techs you start with are not affected; their cost is deducted from the total and the rest is spread across the tree.
 [*]Each tech keeps its vanilla proportions, and era weights decide how much of the budget each era gets.
 [*]Vanilla's tech-level penalty still applies, so researching ahead of your colony's tech level takes longer.

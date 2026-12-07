@@ -12,7 +12,7 @@
 
 It's hard to scale up a tech tree, so I looked at it the other way: what if it was about the total, not the cost of each tech? Research speed is fairly consistent once you get going, so setting a total really says how long you want it to take to reach the end of the tree. Is a 1 million point game hard or easy? Is 5 million too much?
 
-All research projects are adjusted so the whole tree costs the total you set, give or take small rounding. Techs you start with are not affected; their cost is deducted from the total and the rest is spread across the tree. Each tech keeps its vanilla proportions, and era weights decide how much of the budget each era gets: later eras get more by default (Neolithic 1.0, Medieval 1.15, Industrial 1.5, Spacer 2.0, Ultra 2.5) because research gets faster as you unlock better benches.
+All research projects are adjusted so the whole tree costs the total you set, above or below vanilla's, give or take small rounding. Techs you start with are not affected; their cost is deducted from the total and the rest is spread across the tree. Each tech keeps its vanilla proportions, and era weights decide how much of the budget each era gets: later eras get more by default (Neolithic 1.0, Medieval 1.15, Industrial 1.5, Spacer 2.0, Ultra 2.5) because research gets faster as you unlock better benches.
 
 Vanilla's tech-level penalty still applies, so researching ahead of your colony's tech level takes longer. If a mod raises your faction's tech level (for example Tech Advancing), finished techs keep their cost and unfinished ones are recosted so the remaining budget still adds up.
 

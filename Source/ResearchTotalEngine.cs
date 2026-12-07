@@ -450,7 +450,7 @@ namespace ResearchTotal
 
         public static float EffectiveTarget()
         {
-            return Mathf.Clamp(CurrentTarget(), Mathf.Max(1f, VanillaApparentTotal()), MaxBudget);
+            return Mathf.Clamp(CurrentTarget(), 1f, MaxBudget);
         }
 
         public static float CurrentAnomalyTarget()
@@ -465,7 +465,7 @@ namespace ResearchTotal
 
         public static float EffectiveAnomalyTarget()
         {
-            return Mathf.Clamp(CurrentAnomalyTarget(), Mathf.Max(1f, VanillaAnomalyTotal()), MaxBudget);
+            return Mathf.Clamp(CurrentAnomalyTarget(), 1f, MaxBudget);
         }
 
         public static float CurrentGravshipTarget()
@@ -480,7 +480,7 @@ namespace ResearchTotal
 
         public static float EffectiveGravshipTarget()
         {
-            return Mathf.Clamp(CurrentGravshipTarget(), Mathf.Max(1f, VanillaGravshipTotal()), MaxBudget);
+            return Mathf.Clamp(CurrentGravshipTarget(), 1f, MaxBudget);
         }
 
         public static float VanillaGravshipTotal()
@@ -617,7 +617,7 @@ namespace ResearchTotal
                 {
                     float share = target * AllocationWeight(proj, TechLevel.Undefined) / weightSum;
                     float cost = ApplyRounding(share, step);
-                    cost = Mathf.Max(OriginalCost(proj), cost);
+                    cost = Mathf.Max(step, cost);
                     slice.scaled += cost;
                 }
             }
@@ -660,7 +660,7 @@ namespace ResearchTotal
                     float share = target * AllocationWeight(proj, tech) / weightSum;
                     float cost = factor > 0f ? share / factor : share;
                     cost = ApplyRounding(cost);
-                    cost = Mathf.Max(OriginalCost(proj), cost);
+                    cost = Mathf.Max(RoundStep(), cost);
                     slice.scaled += cost * factor;
                 }
             }
@@ -708,7 +708,7 @@ namespace ResearchTotal
                     float share = target * AllocationWeight(proj, tech) / weightSum;
                     float cost = factor > 0f ? share / factor : share;
                     cost = ApplyRounding(cost, step);
-                    cost = Mathf.Max(OriginalCost(proj), cost);
+                    cost = Mathf.Max(step, cost);
                     slice.scaled += cost * factor;
                 }
             }
@@ -987,7 +987,7 @@ namespace ResearchTotal
                 float share = budgetApparent * AllocationWeight(proj, tech) / weightSum;
                 float cost = factor > 0f ? share / factor : share;
                 cost = ApplyRounding(cost, StepOf(proj));
-                cost = Mathf.Max(OriginalCost(proj), cost);
+                cost = Mathf.Max(StepOf(proj), cost);
                 float progressNow = ProgressOf(proj);
                 if (progressNow > cost)
                 {
@@ -1039,7 +1039,7 @@ namespace ResearchTotal
                     }
 
                     float oldCost = GetAssignedOrOriginal(proj);
-                    float newCost = Mathf.Max(OriginalCost(proj), oldCost + deltaCost);
+                    float newCost = Mathf.Max(step, oldCost + deltaCost);
                     float progressNow = ProgressOf(proj);
                     if (progressNow > newCost)
                     {
